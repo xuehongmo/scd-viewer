@@ -54,6 +54,23 @@ footer{font-size:11px;color:var(--muted);margin-top:24px;text-align:center}
 .detailrow{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.detailrow small{display:block;color:var(--muted)}
 .detailnote{color:var(--muted);font-size:13px;margin:12px 0}
 @media(min-width:700px){main{padding-top:30px}.tools{grid-template-columns:1.4fr 1fr}.overlay{align-items:center}.sheet{border-radius:18px}}
+main:has(.graphview:not([hidden])){max-width:1500px}
+.graphview{display:grid;grid-template-columns:minmax(190px,24%) minmax(0,1fr);border:1px solid var(--line);border-radius:14px;overflow:hidden;background:white;min-height:480px}
+.graphside{background:#f8fafb;border-right:1px solid var(--line);padding:12px;min-width:0}
+.graphside strong{display:block;margin-bottom:8px}.graphside input{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px;background:white}
+#graphdevices{max-height:560px;overflow:auto;margin-top:8px}
+.graphdevice{display:block;text-align:left;width:100%;padding:8px;border-radius:7px;background:transparent;color:var(--ink);overflow-wrap:anywhere}
+.graphdevice b,.graphdevice small{display:block}.graphdevice small{font-size:11px;color:var(--muted)}
+.graphdevice.selected{background:#d8ecee;color:#00545c;box-shadow:inset 3px 0 var(--accent)}
+.graphmain{min-width:0;display:flex;flex-direction:column}
+.graphtop,.graphtools{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.graphtop{justify-content:space-between;background:#173e48;color:white;overflow-wrap:anywhere}.graphtop span{font-size:11px;color:#bcdbdf}
+.graphtools .secondary{padding:6px 9px;font-size:12px}
+.graphcanvas{overflow:auto;min-height:330px;max-height:620px;flex:1;background-color:#fafbfc;background-image:radial-gradient(#dce5e7 1px,transparent 1px);background-size:16px 16px}
+.graphcanvas svg{display:block;max-width:none}.graphcanvas [data-node],.graphcanvas [data-edge]{cursor:pointer}
+.graphhint{font-size:12px;color:var(--muted);padding:8px 12px;margin:0;border-top:1px solid var(--line)}
+.edgeitem{margin:6px 0;padding:9px;width:100%;text-align:left;background:#f0f6f7;border-radius:8px;color:var(--ink);overflow-wrap:anywhere}
+@media(max-width:700px){.graphview{grid-template-columns:1fr}.graphside{border-right:0;border-bottom:1px solid var(--line)}#graphdevices{max-height:135px}.graphcanvas{min-height:260px;max-height:480px}.intro{padding:15px}.stats{margin-top:10px}}
 </style>
 </head>
 <body>
@@ -71,10 +88,29 @@ footer{font-size:11px;color:var(--muted);margin-top:24px;text-align:center}
   </section>
   <div id="notice" role="status" aria-live="polite"></div>
   <nav class="tabs" aria-label="查看模式">
-    <button data-tab="links" class="active">虚端子关系</button>
+    <button data-tab="graph" class="active">回路图</button>
+    <button data-tab="links">虚端子关系</button>
     <button data-tab="devices">IED 装置</button>
     <button data-tab="controls">GOOSE 控制块</button>
   </nav>
+  <section id="graphview" class="graphview">
+    <aside class="graphside">
+      <strong>装置列表</strong>
+      <input id="graphsearch" type="search" placeholder="筛选装置名称或描述" aria-label="筛选回路装置">
+      <div id="graphdevices"></div>
+    </aside>
+    <div class="graphmain">
+      <div class="graphtop"><strong id="graphname">回路图</strong><span>配置关系 · 只读</span></div>
+      <div class="graphtools">
+        <button id="zoomout" class="secondary">− 缩小</button><button id="zoomin" class="secondary">＋ 放大</button>
+        <button id="zoomreset" class="secondary">恢复</button><button id="expandgraph" class="secondary">展开全部</button>
+        <button id="exportgraph" class="secondary">导出 PNG</button>
+      </div>
+      <div id="graphcanvas" class="graphcanvas"></div>
+      <p class="graphhint" id="graphhint"></p>
+    </div>
+  </section>
+  <div id="listview" hidden>
   <section class="tools" aria-label="筛选">
     <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索装置、信号或虚端子" autocomplete="off"></label>
     <div class="filters">
@@ -86,6 +122,7 @@ footer{font-size:11px;color:var(--muted);margin-top:24px;text-align:center}
   <div class="resulthead"><strong id="resulttitle">关系列表</strong><span id="count"></span></div>
   <section id="results" aria-label="查询结果"></section>
   <button id="more" class="secondary more" hidden>加载更多</button>
+  </div>
   <footer>文件仅在本机内存解析 · 配置关系需结合工程资料核对</footer>
 </main>
 <div id="overlay" class="overlay" hidden>
@@ -256,7 +293,8 @@ footer{font-size:11px;color:var(--muted);margin-top:24px;text-align:center}
   'use strict';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let model = null, tab = 'links', limit = 60, visible = [], lastFocus;
+  let model = null, tab = 'graph', limit = 60, visible = [], lastFocus;
+  let selected = '', zoom = 1, graphLimit = 12, graphEdges = [], graphSVG = '', graphSize = [1000,400];
   const labels = {matched:'已匹配数据集', inferred:'推定控制块', 'member-missing':'数据集成员待核对', unresolved:'控制块待核对'};
   function notice(message, error = false) {
     $('notice').textContent = message;
@@ -265,7 +303,9 @@ footer{font-size:11px;color:var(--muted);margin-top:24px;text-align:center}
   function load(xml, name, demo = false) {
     try {
       const next = typeof xml === 'string' ? SCL.analyze(xml) : SCL.analyzeRoot(xml);
-      model = next; tab = 'links'; limit = 60;
+      model = next; tab = 'graph'; limit = 60;
+      selected = next.devices[0]?.id || ''; zoom = 1; graphLimit = 12;
+      $('graphsearch').value = '';
       $('filename').textContent = name + (next.name ? ' · ' + next.name : '');
       $('stats').innerHTML = [[next.devices.length,'IED 装置'],[next.goose.length,'GOOSE 订阅'],[next.controls.length,'控制块']].map(([n,l]) => '<div class="stat"><b>'+n+'</b><span>'+l+'</span></div>').join('');
       $('device').innerHTML = '<option value="">全部装置</option>' + next.devices.map(d => '<option value="'+esc(d.id)+'">'+esc(d.id)+'</option>').join('');
@@ -282,8 +322,75 @@ footer{font-size:11px;color:var(--muted);margin-top:24px;text-align:center}
     return '<button class="card" data-item="'+i+'"><div class="cardtop"><span class="badge '+(warn?'warn':'')+'">'+esc(labels[r.status])+'</span><span class="sub">'+esc(r.service || (r.control ? 'GOOSE（推定）' : '未指定服务'))+'</span></div>'+
       route(r.from,r.signal,r.to,r.target)+'<div class="sub">控制块 · '+esc(r.cb || r.control?.name || '未指定')+'</div></button>';
   }
+  const short = (s,n) => Array.from(String(s || '')).length > n ? Array.from(String(s || '')).slice(0,n-1).join('')+'…' : String(s || '');
+  function graphSidebar() {
+    const q = $('graphsearch').value.trim().toLowerCase();
+    $('graphdevices').innerHTML = model.devices.map((d,i) => ({d,i})).filter(({d}) => (d.id+' '+d.desc).toLowerCase().includes(q))
+      .map(({d,i}) => '<button class="graphdevice '+(d.id === selected?'selected':'')+'" data-graphdevice="'+i+'"><b>'+esc(d.id)+'</b><small>'+esc(d.desc)+'</small></button>').join('') || '<p class="sub">无匹配装置</p>';
+  }
+  function graphRender() {
+    graphSidebar();
+    const d = model.devices.find(x => x.id === selected);
+    $('graphname').textContent = d ? d.id + (d.desc ? ' · '+d.desc : '') : '无 IED 装置';
+    const incoming = new Map(), outgoing = new Map();
+    for (const r of model.goose) {
+      if (r.to === selected && r.from && r.from !== selected) {
+        if (!incoming.has(r.from)) incoming.set(r.from,[]);
+        incoming.get(r.from).push(r);
+      }
+      if (r.from === selected && r.to !== selected) {
+        if (!outgoing.has(r.to)) outgoing.set(r.to,[]);
+        outgoing.get(r.to).push(r);
+      }
+    }
+    const ins = [...incoming.entries()], outs = [...outgoing.entries()];
+    const a = ins.slice(0,graphLimit), b = outs.slice(0,graphLimit);
+    const n = Math.max(a.length,b.length,1), height = Math.max(360,n*86+60);
+    const centerY = height/2, centerH = Math.max(110,n*86-18), nodes = new Map(model.devices.map(x=>[x.id,x]));
+    graphEdges = [];
+    const text = (x,y,s,fill,size=15) => '<text x="'+x+'" y="'+y+'" fill="'+fill+'" font-size="'+size+'">'+esc(s)+'</text>';
+    let wires = '', boxes = '';
+    function side(entries, incomingSide) {
+      entries.forEach(([peer,refs],i) => {
+        const y = centerY + (i-(entries.length-1)/2)*86;
+        const x = incomingSide ? 20 : 720, edgeIndex = graphEdges.push(refs)-1;
+        const cy = centerY + (i-(entries.length-1)/2)*Math.min(32,centerH/Math.max(entries.length,1));
+        const path = incomingSide ? 'M280 '+y+' H310 L390 '+cy : 'M610 '+cy+' L690 '+y+' H720';
+        wires += '<g data-edge="'+edgeIndex+'"><path d="'+path+'" fill="none" stroke="#176caa" stroke-width="2" marker-end="url(#arr)"/><path d="'+path+'" fill="none" stroke="transparent" stroke-width="15"/><text x="'+(incomingSide?285:649)+'" y="'+(y-7)+'" fill="#175b96" font-size="12">'+refs.length+'</text></g>';
+        const desc = nodes.get(peer)?.desc || '';
+        boxes += '<g data-node="'+esc(peer)+'"><rect x="'+x+'" y="'+(y-31)+'" width="260" height="62" rx="5" fill="#dce2ff" stroke="#596eb2"/>'+
+          text(x+10,y-7,short(peer,22),'#18336c',17)+text(x+10,y+15,short(desc || (incomingSide?'发送装置':'接收装置'),24),'#445580',12)+'</g>';
+      });
+    }
+    side(a,true); side(b,false);
+    const center = '<g><rect x="390" y="'+(centerY-centerH/2)+'" width="220" height="'+centerH+'" rx="7" fill="#f8d1ae" stroke="#b96c34" stroke-width="2"/>'+
+      text(405,centerY-8,short(selected || '未选择',17),'#623716',19)+text(405,centerY+15,'选中装置','#825431',13)+'</g>';
+    graphSize = [1000,height];
+    graphSVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="'+height+'" viewBox="0 0 1000 '+height+'" font-family="system-ui, sans-serif">'+
+      '<defs><marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#176caa"/></marker></defs>'+
+      '<rect width="1000" height="'+height+'" fill="#fafbfc"/>'+wires+boxes+center+
+      text(20,24,'接收来源','#536b73',13)+text(720,24,'发送去向','#536b73',13)+'</svg>';
+    $('graphcanvas').innerHTML = graphSVG;
+    applyZoom();
+    $('graphhint').textContent = '来源 '+ins.length+' 台 · 去向 '+outs.length+' 台。箭头表示配置方向，数字表示信号数。点击装置切换中心，点击连线查看信号。' +
+      (ins.length > a.length || outs.length > b.length ? ' 当前每侧最多显示 '+graphLimit+' 台。' : '') +
+      ' 无源控制块时关系依据数据集推定。';
+    $('expandgraph').textContent = graphLimit > 12 ? '收起链路' : '展开全部';
+  }
+  function applyZoom() {
+    const svg = $('graphcanvas').querySelector('svg');
+    if (svg) { svg.setAttribute('width',String(graphSize[0]*zoom)); svg.setAttribute('height',String(graphSize[1]*zoom)); }
+  }
+  function selectGraph(id) {
+    if (!model.devices.some(d => d.id === id)) return;
+    selected = id; graphLimit = 12; graphRender();
+    $('graphcanvas').scrollTop = 0; $('graphcanvas').scrollLeft = 0;
+  }
   function render() {
     if (!model) return;
+    $('graphview').hidden = tab !== 'graph'; $('listview').hidden = tab === 'graph';
+    document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    if (tab === 'graph') { graphRender(); return; }
     const q = $('search').value.trim().toLowerCase(), device = $('device').value, mode = $('direction').value;
     const has = (...v) => !q || v.join(' ').toLowerCase().includes(q);
     document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -366,6 +473,38 @@ footer{font-size:11px;color:var(--muted);margin-top:24px;text-align:center}
   $('search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(reset,160); });
   $('device').addEventListener('change',reset); $('direction').addEventListener('change',reset);
   $('role').addEventListener('change',reset);
+  $('graphsearch').addEventListener('input',graphSidebar);
+  $('graphdevices').addEventListener('click',e => {
+    const b = e.target.closest('[data-graphdevice]');
+    if (b) selectGraph(model.devices[Number(b.dataset.graphdevice)].id);
+  });
+  $('graphcanvas').addEventListener('click',e => {
+    const node = e.target.closest('[data-node]');
+    if (node) { selectGraph(node.getAttribute('data-node')); return; }
+    const edge = e.target.closest('[data-edge]');
+    if (!edge) return;
+    const refs = graphEdges[Number(edge.getAttribute('data-edge'))] || [];
+    openSheet('链路信号（'+refs.length+'）',refs.map((r,i) => '<button class="edgeitem" data-graphref="'+i+'">'+esc(r.signal)+' → '+esc(r.target)+'</button>').join(''));
+    $('detailbody').querySelectorAll('[data-graphref]').forEach(b => b.addEventListener('click',()=>showLink(refs[Number(b.dataset.graphref)])));
+  });
+  $('zoomin').addEventListener('click',()=>{zoom = Math.min(2,zoom+0.25); applyZoom();});
+  $('zoomout').addEventListener('click',()=>{zoom = Math.max(0.5,zoom-0.25); applyZoom();});
+  $('zoomreset').addEventListener('click',()=>{zoom = 1; applyZoom();});
+  $('expandgraph').addEventListener('click',()=>{graphLimit = graphLimit > 12 ? 12 : Infinity; graphRender();});
+  $('exportgraph').addEventListener('click',()=>{
+    const [w,h] = graphSize;
+    const scale = Math.min(1, 16000/h, Math.sqrt(16000000/(w*h)));
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas'); canvas.width = Math.floor(w*scale); canvas.height = Math.floor(h*scale);
+        canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+        const link = document.createElement('a'); link.download = 'SCD-circuit.png'; link.href = canvas.toDataURL('image/png'); link.click();
+      } catch { notice('导出失败，浏览器可能限制了下载。',true); }
+    };
+    img.onerror = () => notice('图像转换失败。',true);
+    img.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(graphSVG);
+  });
   $('more').addEventListener('click', () => { limit += 60; render(); });
   $('results').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
